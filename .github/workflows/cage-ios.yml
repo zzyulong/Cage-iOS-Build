@@ -48,7 +48,7 @@ jobs:
           exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           binary="$app/$exe"
           file "$binary"
-          xcrun lipo -verify_arch arm64 "$binary"
+          xcrun lipo "$binary" -verify_arch arm64
           xcrun vtool -arch arm64 -show-build "$binary" | tee "$RUNNER_TEMP/cage-platform.txt"
           if ! grep -Eq 'platform[[:space:]]+(IOS|2)[[:space:]]*$' "$RUNNER_TEMP/cage-platform.txt"; then
             echo "::error::Expected a real iOS device binary"
