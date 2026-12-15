@@ -1,0 +1,61 @@
+name: Cage iOS 0.2.5 (unsigned)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Lee-xeo/Claude-Cage
+          ref: 181d28f9d50aeb692653c4a4c67e42e30eb6b280
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: mobile/bindings/go.mod
+          cache: false
+      - name: Build unsigned iPhone app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          go version
+          npm ci --prefix ui
+          bash mobile/build.sh ios
+      - name: Check device architecture and package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="mobile/.build/ios/products/Debug-iphoneos/CageMobile.app"
+          test -d "$app" || app="$(find mobile/.build/ios/products -type d -name CageMobile.app -print -quit)"
+          test -n "$app"
+          plist="$app/Info.plist"
+          plutil -lint "$plist"
+          test "$(plutil -extract DTPlatformName raw "$plist")" = iphoneos
+          exe="$(plutil -extract CFBundleExecutable raw "$plist")"
+          xcrun lipo -verify_arch arm64 "$app/$exe"
+          out="$(mktemp -d)"
+          mkdir -p "$out/Payload"
+          ditto "$app" "$out/Payload/CageMobile.app"
+          cd "$out"
+          zip -qry "$GITHUB_WORKSPACE/Cage-unsigned.ipa" Payload
+          cd "$GITHUB_WORKSPACE"
+          unzip -tq Cage-unsigned.ipa
+          shasum -a 256 Cage-unsigned.ipa | tee SHA256.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cage-0.2.5-unsigned
+          path: |
+            Cage-unsigned.ipa
+            SHA256.txt
+          if-no-files-found: error
+          retention-days: 1
