@@ -35,20 +35,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          app="mobile/.build/ios/products/Debug-iphoneos/CageMobile.app"
-          test -d "$app" || app="$(find mobile/.build/ios/products -type d -name CageMobile.app -print -quit)"
-          test -n "$app"
+          trap 'echo "Packaging failed on line $LINENO: $BASH_COMMAND" >&2' ERR
+          set -x
+          app="$(find -L mobile/.build/ios -type d -name '*.app' ! -path '*simulator*' -prune -print | sort | sed -n '1p')"
+          if [[ -z "$app" ]]; then
+            find mobile/.build/ios -name '*.app' -print
+            echo "::error::Cannot locate the iPhone app under mobile/.build/ios"
+            exit 1
+          fi
           plist="$app/Info.plist"
           plutil -lint "$plist"
-          test "$(plutil -extract DTPlatformName raw "$plist")" = iphoneos
-          exe="$(plutil -extract CFBundleExecutable raw "$plist")"
-          xcrun lipo -verify_arch arm64 "$app/$exe"
+          exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          binary="$app/$exe"
+          file "$binary"
+          xcrun lipo -verify_arch arm64 "$binary"
+          xcrun vtool -arch arm64 -show-build "$binary" | tee "$RUNNER_TEMP/cage-platform.txt"
+          if ! grep -Eq 'platform[[:space:]]+(IOS|2)[[:space:]]*$' "$RUNNER_TEMP/cage-platform.txt"; then
+            echo "::error::Expected a real iOS device binary"
+            exit 1
+          fi
           out="$(mktemp -d)"
           mkdir -p "$out/Payload"
-          ditto "$app" "$out/Payload/CageMobile.app"
-          cd "$out"
-          zip -qry "$GITHUB_WORKSPACE/Cage-unsigned.ipa" Payload
-          cd "$GITHUB_WORKSPACE"
+          ditto "$app" "$out/Payload/$(basename "$app")"
+          /usr/bin/ditto -c -k --norsrc --keepParent "$out/Payload" "$GITHUB_WORKSPACE/Cage-unsigned.ipa"
           unzip -tq Cage-unsigned.ipa
           shasum -a 256 Cage-unsigned.ipa | tee SHA256.txt
       - uses: actions/upload-artifact@v7
